@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
+import '../data/app_database.dart';
 import '../models/app_user.dart';
 import '../services/auth_service.dart';
 import '../services/task_store.dart';
@@ -14,20 +14,27 @@ class HomeShell extends StatefulWidget {
     super.key,
     required this.auth,
     required this.user,
-    required this.prefs,
+    required this.database,
   });
 
   final AuthService auth;
   final AppUser user;
-  final SharedPreferences prefs;
+  final AppDatabase database;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
 }
 
 class _HomeShellState extends State<HomeShell> {
-  late final TaskStore _store = TaskStore(widget.prefs, widget.user.email);
+  late final TaskStore _store;
   int _currentIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _store = TaskStore(widget.database, widget.user.id);
+    _store.load();
+  }
 
   @override
   void dispose() {

@@ -2,6 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:taskflow/app.dart';
+import 'package:taskflow/services/auth_service.dart';
+
+import 'helpers/test_database.dart';
 
 Future<void> pumpApp(WidgetTester tester) async {
   // Use a typical phone screen (411 x 891 logical pixels).
@@ -9,9 +12,14 @@ Future<void> pumpApp(WidgetTester tester) async {
   tester.view.devicePixelRatio = 2.625;
   addTearDown(tester.view.reset);
 
+  final database = await openTestDatabase();
+  addTearDown(database.close);
   SharedPreferences.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
-  await tester.pumpWidget(TaskFlowApp(prefs: prefs));
+  final auth = AuthService(database, prefs);
+  await auth.restoreSession();
+
+  await tester.pumpWidget(TaskFlowApp(auth: auth, database: database));
   await tester.pumpAndSettle();
 }
 

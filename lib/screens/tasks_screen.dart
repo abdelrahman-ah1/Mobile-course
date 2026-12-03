@@ -66,6 +66,9 @@ class _TasksScreenState extends State<TasksScreen> {
       body: ListenableBuilder(
         listenable: widget.store,
         builder: (context, _) {
+          if (widget.store.isLoading) {
+            return const Center(child: CircularProgressIndicator());
+          }
           final tasks = widget.store.tasksFor(_filter);
           return CustomScrollView(
             slivers: [

@@ -10,7 +10,9 @@ enum TaskPriority {
   final String label;
 }
 
-/// A single to-do item. Instances are immutable; use [copyWith] to change one.
+/// A single to-do item (one row of the `tasks` table).
+///
+/// Instances are immutable; use [copyWith] to change one.
 class Task {
   const Task({
     required this.id,
@@ -37,21 +39,6 @@ class Task {
       priority: priority,
       dueDate: dueDate,
       createdAt: now,
-    );
-  }
-
-  factory Task.fromJson(Map<String, dynamic> json) {
-    final dueDate = json['dueDate'] as String?;
-    return Task(
-      id: json['id'] as String,
-      title: json['title'] as String,
-      notes: json['notes'] as String? ?? '',
-      priority:
-          TaskPriority.values.asNameMap()[json['priority']] ??
-          TaskPriority.medium,
-      dueDate: dueDate == null ? null : DateTime.parse(dueDate),
-      isDone: json['isDone'] as bool? ?? false,
-      createdAt: DateTime.parse(json['createdAt'] as String),
     );
   }
 
@@ -91,14 +78,4 @@ class Task {
       createdAt: createdAt,
     );
   }
-
-  Map<String, dynamic> toJson() => {
-    'id': id,
-    'title': title,
-    'notes': notes,
-    'priority': priority.name,
-    'dueDate': dueDate?.toIso8601String(),
-    'isDone': isDone,
-    'createdAt': createdAt.toIso8601String(),
-  };
 }

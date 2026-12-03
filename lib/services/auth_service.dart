@@ -4,7 +4,9 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite/sqflite.dart';
 
+import '../data/app_database.dart';
 import '../models/app_user.dart';
 
 /// Thrown when sign in or sign up fails. [message] is safe to show the user.
@@ -19,60 +21,75 @@ class AuthException implements Exception {
 
 /// Handles accounts and the signed-in session.
 ///
-/// Accounts are stored on the device with [SharedPreferences]. Passwords are
+/// Accounts live in the `users` table of the local database. Passwords are
 /// never saved as plain text: each account keeps a random salt and the
 /// SHA-256 hash of salt + password.
+///
+/// The id of the signed-in user is kept in [SharedPreferences] so the user
+/// stays signed in after the app is closed.
 class AuthService extends ChangeNotifier {
-  AuthService(this._prefs) {
-    _restoreSession();
-  }
+  AuthService(this._db, this._prefs);
 
-  static const _accountsKey = 'auth.accounts';
-  static const _sessionKey = 'auth.session';
+  static const _sessionKey = 'auth.session_user_id';
 
+  final AppDatabase _db;
   final SharedPreferences _prefs;
   AppUser? _currentUser;
 
   AppUser? get currentUser => _currentUser;
   bool get isSignedIn => _currentUser != null;
 
+  /// Signs the user from the previous session back in, if there is one.
+  /// Call once when the app starts.
+  Future<void> restoreSession() async {
+    final userId = _prefs.getInt(_sessionKey);
+    if (userId == null) return;
+
+    final user = await _db.findUserById(userId);
+    if (user == null) {
+      await _prefs.remove(_sessionKey);
+      return;
+    }
+    _currentUser = user;
+    notifyListeners();
+  }
+
   Future<void> signUp({
     required String name,
     required String email,
     required String password,
   }) async {
-    final normalizedEmail = _normalize(email);
-    final accounts = _readAccounts();
-    if (accounts.containsKey(normalizedEmail)) {
-      throw const AuthException('An account with this email already exists.');
-    }
-
-    final user = AppUser(
-      name: name.trim(),
-      email: normalizedEmail,
-      createdAt: DateTime.now(),
-    );
     final salt = _generateSalt();
-    accounts[normalizedEmail] = {
-      ...user.toJson(),
-      'salt': salt,
-      'passwordHash': _hash(password, salt),
-    };
-    await _prefs.setString(_accountsKey, jsonEncode(accounts));
+    final AppUser user;
+    try {
+      user = await _db.insertUser(
+        name: name.trim(),
+        email: _normalize(email),
+        passwordHash: _hash(password, salt),
+        salt: salt,
+        createdAt: DateTime.now(),
+      );
+    } on DatabaseException catch (e) {
+      // The users table has a UNIQUE constraint on email.
+      if (e.isUniqueConstraintError()) {
+        throw const AuthException('An account with this email already exists.');
+      }
+      rethrow;
+    }
     await _startSession(user);
   }
 
   Future<void> signIn({required String email, required String password}) async {
-    final account = _readAccounts()[_normalize(email)];
+    final account = await _db.findAccountByEmail(_normalize(email));
     final isValid =
         account != null &&
-        account['passwordHash'] == _hash(password, account['salt'] as String);
+        account.passwordHash == _hash(password, account.salt);
     if (!isValid) {
       // Same message for unknown email and wrong password, so the form does
       // not reveal which emails have accounts.
       throw const AuthException('Incorrect email or password.');
     }
-    await _startSession(AppUser.fromJson(account));
+    await _startSession(account.user);
   }
 
   Future<void> signOut() async {
@@ -81,26 +98,10 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _restoreSession() {
-    final email = _prefs.getString(_sessionKey);
-    if (email == null) return;
-    final account = _readAccounts()[email];
-    if (account != null) _currentUser = AppUser.fromJson(account);
-  }
-
   Future<void> _startSession(AppUser user) async {
-    await _prefs.setString(_sessionKey, user.email);
+    await _prefs.setInt(_sessionKey, user.id);
     _currentUser = user;
     notifyListeners();
-  }
-
-  Map<String, Map<String, dynamic>> _readAccounts() {
-    final raw = _prefs.getString(_accountsKey);
-    if (raw == null) return {};
-    final decoded = jsonDecode(raw) as Map<String, dynamic>;
-    return decoded.map(
-      (email, account) => MapEntry(email, account as Map<String, dynamic>),
-    );
   }
 
   static String _normalize(String email) => email.trim().toLowerCase();

@@ -31,7 +31,7 @@ class ProfileScreen extends StatelessWidget {
     );
     if (!confirmed) return;
 
-    final removed = store.clearCompleted();
+    final removed = await store.clearCompleted();
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(

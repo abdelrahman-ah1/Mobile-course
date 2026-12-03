@@ -1,28 +1,16 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
+import 'data/app_database.dart';
 import 'screens/home_shell.dart';
 import 'screens/sign_in_screen.dart';
 import 'services/auth_service.dart';
 import 'theme.dart';
 
-class TaskFlowApp extends StatefulWidget {
-  const TaskFlowApp({super.key, required this.prefs});
+class TaskFlowApp extends StatelessWidget {
+  const TaskFlowApp({super.key, required this.auth, required this.database});
 
-  final SharedPreferences prefs;
-
-  @override
-  State<TaskFlowApp> createState() => _TaskFlowAppState();
-}
-
-class _TaskFlowAppState extends State<TaskFlowApp> {
-  late final AuthService _auth = AuthService(widget.prefs);
-
-  @override
-  void dispose() {
-    _auth.dispose();
-    super.dispose();
-  }
+  final AuthService auth;
+  final AppDatabase database;
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +19,7 @@ class _TaskFlowAppState extends State<TaskFlowApp> {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
-      home: AuthGate(auth: _auth, prefs: widget.prefs),
+      home: AuthGate(auth: auth, database: database),
     );
   }
 }
@@ -39,10 +27,10 @@ class _TaskFlowAppState extends State<TaskFlowApp> {
 /// Shows the sign in screen when signed out and the home screen when signed
 /// in, switching automatically whenever the auth state changes.
 class AuthGate extends StatelessWidget {
-  const AuthGate({super.key, required this.auth, required this.prefs});
+  const AuthGate({super.key, required this.auth, required this.database});
 
   final AuthService auth;
-  final SharedPreferences prefs;
+  final AppDatabase database;
 
   @override
   Widget build(BuildContext context) {
@@ -53,10 +41,10 @@ class AuthGate extends StatelessWidget {
         if (user == null) return SignInScreen(auth: auth);
         return HomeShell(
           // A new key per user gives each account a fresh task store.
-          key: ValueKey(user.email),
+          key: ValueKey(user.id),
           auth: auth,
           user: user,
-          prefs: prefs,
+          database: database,
         );
       },
     );

@@ -1,9 +1,6 @@
-import 'dart:async';
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
+import '../data/app_database.dart';
 import '../models/task.dart';
 
 enum TaskFilter {
@@ -22,16 +19,22 @@ enum TaskFilter {
   };
 }
 
-/// Holds one user's tasks and saves every change to the device.
+/// Holds one user's tasks for the UI and saves every change to the database.
+///
+/// Changes are applied to the in-memory list first, so the screen updates
+/// immediately, and then written to the database. Each method returns a
+/// future that completes once the database write is done.
 class TaskStore extends ChangeNotifier {
-  TaskStore(this._prefs, String ownerEmail)
-    : _storageKey = 'tasks.$ownerEmail' {
-    _load();
-  }
+  TaskStore(this._db, this._userId);
 
-  final SharedPreferences _prefs;
-  final String _storageKey;
+  final AppDatabase _db;
+  final int _userId;
   final List<Task> _tasks = [];
+  bool _isLoading = true;
+  bool _isDisposed = false;
+
+  /// True until [load] has read the tasks from the database.
+  bool get isLoading => _isLoading;
 
   int get totalCount => _tasks.length;
   int get completedCount => _tasks.where((t) => t.isDone).length;
@@ -55,55 +58,61 @@ class TaskStore extends ChangeNotifier {
     return null;
   }
 
+  /// Reads the user's tasks from the database.
+  Future<void> load() async {
+    final tasks = await _db.tasksForUser(_userId);
+    _tasks
+      ..clear()
+      ..addAll(tasks);
+    _isLoading = false;
+    _notify();
+  }
+
   /// Adds [task], or replaces the stored task with the same id.
-  void save(Task task) {
+  Future<void> save(Task task) {
     final index = _tasks.indexWhere((t) => t.id == task.id);
     if (index == -1) {
       _tasks.add(task);
     } else {
       _tasks[index] = task;
     }
-    _commit();
+    _notify();
+    return _db.saveTask(_userId, task);
   }
 
-  void toggleDone(String id) {
+  Future<void> toggleDone(String id) async {
     final task = findById(id);
     if (task == null) return;
-    save(task.copyWith(isDone: !task.isDone));
+    await save(task.copyWith(isDone: !task.isDone));
   }
 
-  void delete(String id) {
+  Future<void> delete(String id) {
     _tasks.removeWhere((t) => t.id == id);
-    _commit();
+    _notify();
+    return _db.deleteTask(_userId, id);
   }
 
   /// Removes every completed task and returns how many were removed.
-  int clearCompleted() {
+  Future<int> clearCompleted() async {
     final before = _tasks.length;
     _tasks.removeWhere((t) => t.isDone);
     final removed = before - _tasks.length;
-    if (removed > 0) _commit();
+    if (removed == 0) return 0;
+    _notify();
+    await _db.deleteCompletedTasks(_userId);
     return removed;
   }
 
-  void _load() {
-    final raw = _prefs.getString(_storageKey);
-    if (raw == null) return;
-    try {
-      final decoded = jsonDecode(raw) as List<dynamic>;
-      _tasks.addAll(
-        decoded.map((json) => Task.fromJson(json as Map<String, dynamic>)),
-      );
-    } on Object catch (error) {
-      // Unreadable data should not crash the app; start with an empty list.
-      debugPrint('Could not load tasks: $error');
-    }
+  @override
+  void dispose() {
+    _isDisposed = true;
+    super.dispose();
   }
 
-  void _commit() {
-    notifyListeners();
-    final encoded = jsonEncode(_tasks.map((t) => t.toJson()).toList());
-    unawaited(_prefs.setString(_storageKey, encoded));
+  void _notify() {
+    // A database call can finish after the user has signed out and this
+    // store was disposed; there is nobody left to notify then.
+    if (!_isDisposed) notifyListeners();
   }
 
   static int _compare(Task a, Task b) {
